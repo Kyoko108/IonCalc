@@ -27,7 +27,7 @@ function topology(parts,wires){
 function diodeModel(v,Is=1e-12,nv=1.8){
  const vt=.02585*nv,ve=clamp(v,-5,0.85),z=ve/vt,ez=Math.exp(clamp(z,-40,30));
  const current=Is*(ez-1),g=Math.max(Is/vt*ez,1e-12);
- return {g,ieq:current-g*v};
+ return {g,ieq:current-g*ve,current};
 }
 function mosfetId(vgs,vds,p){
  const vto=Number(p.vto??2),kp=Number(p.kp??.001),lambda=Number(p.lambda??.01);
@@ -37,7 +37,7 @@ function mosfetId(vgs,vds,p){
  else id=.5*kp*ov*ov*(1+lambda*vds);
  return Math.max(0,id);
 }
-function bjtCurrent(vbe,p){const is=Number(p.is??1e-14),beta=Number(p.beta??100),z=clamp(vbe/.02585,-40,25),ib=is*(Math.exp(z)-1)/Math.max(beta,1);return {ib,ic:beta*ib,gbe:Math.max(is*Math.exp(z)/(.02585*Math.max(beta,1)),1e-12)};}
+function bjtCurrent(vbe,p){const is=Number(p.is??1e-14),beta=Number(p.beta??100),ve=clamp(vbe,-1,1.034),z=ve/.02585,ib=is*(Math.exp(z)-1)/Math.max(beta,1),gbe=Math.max(is*Math.exp(z)/(.02585*Math.max(beta,1)),1e-12);return {ib,ic:beta*ib,gbe,ieq:ib-gbe*ve};}
 function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=new Map(),guess=null}={}){
  const {node,n}=topology(parts,wires);
  const voltage=parts.filter(p=>['voltage','vcv','ccvs','opamp'].includes(p.type));
@@ -64,7 +64,7 @@ function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=
   parts.filter(p=>p.type==='vccs').forEach(p=>controlled(node(p,0),node(p,1),node(p,2),node(p,3),Number(p.value)||0));
   parts.filter(p=>p.type==='cccs').forEach(p=>{const k=refBranch.get(String(p.controlRef||''));if(k==null)throw Error(p.ref+': set Control reference to a voltage source or inductor reference.');const g=Number(p.value)||0,a=node(p,0),c=node(p,1);if(a>=0)A[a][k]+=g;if(c>=0)A[c][k]-=g;});
   // Independent and dependent voltage-source branches.
-  voltage.forEach(p=>{const k=branchIndex.get(p.id),a=node(p,0),c=node(p,1);if(a>=0){A[a][k]++;A[k][a]++;}if(c>=0){A[c][k]--;A[k][c]--;}
+  voltage.forEach(p=>{const k=branchIndex.get(p.id),a=node(p,p.type==='opamp'?2:0),c=p.type==='opamp'?-1:node(p,1);if(a>=0){A[a][k]++;A[k][a]++;}if(c>=0){A[c][k]--;A[k][c]--;}
    if(p.type==='voltage')b[k]=Number(p.value)||0;
    if(p.type==='vcv'){const gain=Number(p.value)||1;const cp=node(p,2),cn=node(p,3);if(cp>=0)A[k][cp]-=gain;if(cn>=0)A[k][cn]+=gain;}
    if(p.type==='ccvs'){const ctrl=refBranch.get(String(p.controlRef||''));if(ctrl==null)throw Error(p.ref+': set Control reference to a voltage source or inductor reference.');A[k][ctrl]-=Number(p.value)||0;}
@@ -74,9 +74,9 @@ function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=
    if(mode==='transient'){const L=Number(p.value);if(!(L>0))throw Error(p.ref+': inductance must be positive.');A[k][k]-=L/dt;b[k]=-L/dt*(indPrev.get(p.id)||0);}
   });
   // NPN BJT: exponential base-emitter junction plus beta-controlled collector current.
-  parts.filter(p=>p.type==='bjt').forEach(p=>{const be=v(x,p,0)-v(x,p,2),d=bjtCurrent(be,p),a=node(p,0),e=node(p,2),c=node(p,1);conduct(a,e,d.gbe);inject(a,e,d.ib-d.gbe*be);controlled(c,e,a,e,Number(p.beta??100)*d.gbe);inject(c,e,-Number(p.beta??100)*(d.ib-d.gbe*be));});
+  parts.filter(p=>p.type==='bjt').forEach(p=>{const be=v(x,p,0)-v(x,p,2),d=bjtCurrent(be,p),a=node(p,0),e=node(p,2),c=node(p,1);conduct(a,e,d.gbe);inject(a,e,d.ieq);controlled(c,e,a,e,Number(p.beta??100)*d.gbe);inject(c,e,-Number(p.beta??100)*d.ieq);});
   // NMOS square-law with numerical derivatives for gm and gds.
-  parts.filter(p=>p.type==='mosfet').forEach(p=>{const vg=v(x,p,0),vd=v(x,p,1),vs=v(x,p,2),vgs=vg-vs,vds=vd-vs,id=mosfetId(vgs,vds,p),h=1e-5,gm=(mosfetId(vgs+h,vds,p)-mosfetId(vgs-h,vds,p))/(2*h),gds=(mosfetId(vgs,vds+h,p)-mosfetId(vgs,vds-h,p))/(2*h),ieq=id-gm*vgs-gds*vds;conduct(node(p,1),node(p,2),Math.max(gds,1e-12));controlled(node(p,1),node(p,2),node(p,0),node(p,2),gm);inject(node(p,1),node(p,2),ieq);});
+  parts.filter(p=>p.type==='mosfet').forEach(p=>{const vg=v(x,p,0),vs=v(x,p,1),vd=v(x,p,2),vgs=vg-vs,vds=vd-vs,id=mosfetId(vgs,vds,p),h=1e-5,gm=(mosfetId(vgs+h,vds,p)-mosfetId(vgs-h,vds,p))/(2*h),gds=(mosfetId(vgs,vds+h,p)-mosfetId(vgs,vds-h,p))/(2*h),ieq=id-gm*vgs-gds*vds;conduct(node(p,2),node(p,1),Math.max(gds,1e-12));controlled(node(p,2),node(p,1),node(p,0),node(p,1),gm);inject(node(p,2),node(p,1),ieq);});
   let next;try{next=solveLinear(A,b);}catch(err){throw err;}
   let delta=0;for(let i=0;i<dim;i++)delta=Math.max(delta,Math.abs(next[i]-x[i]));x=next;
   if(delta<1e-7)break;
@@ -94,7 +94,7 @@ function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=
   else if(p.type==='capacitor')currents[p.ref]=mode==='transient'?Number(p.value)*(dv-(capPrev.get(p.id)||0))/dt:0;
   else if(p.type==='inductor')currents[p.ref]=mode==='transient'?x[branchIndex.get(p.id)]:(x[branchIndex.get(p.id)]||0);
   else if(p.type==='bjt')currents[p.ref]=bjtCurrent(v(x,p,0)-v(x,p,2),p).ic;
-  else if(p.type==='mosfet')currents[p.ref]=mosfetId(v(x,p,0)-v(x,p,2),v(x,p,1)-v(x,p,2),p);
+  else if(p.type==='mosfet')currents[p.ref]=mosfetId(v(x,p,0)-v(x,p,1),v(x,p,2)-v(x,p,1),p);
   else if(p.type==='vccs')currents[p.ref]=(Number(p.value)||0)*(v(x,p,2)-v(x,p,3));
   else if(p.type==='cccs'){const k=refBranch.get(String(p.controlRef||''));currents[p.ref]=(Number(p.value)||0)*x[k];}
  });
