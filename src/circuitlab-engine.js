@@ -37,7 +37,7 @@ function mosfetId(vgs,vds,p){
  else id=.5*kp*ov*ov*(1+lambda*vds);
  return Math.max(0,id);
 }
-function bjtCurrent(vbe,p){const is=Number(p.is??1e-14),beta=Number(p.beta??100),ve=clamp(vbe,-1,.64625),z=ve/.02585,ib=is*(Math.exp(z)-1)/Math.max(beta,1),gbe=Math.max(is*Math.exp(z)/(.02585*Math.max(beta,1)),1e-12);return {ib,ic:beta*ib,gbe,ieq:ib-gbe*ve};}
+function bjtCurrent(vbe,p){const is=Number(p.is??1e-14),beta=Number(p.beta??100),ve=clamp(vbe,-1,1.034),z=ve/.02585,ib=is*(Math.exp(z)-1)/Math.max(beta,1),gbe=Math.max(is*Math.exp(z)/(.02585*Math.max(beta,1)),1e-12);return {ib,ic:beta*ib,gbe,ieq:ib-gbe*ve};}
 function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=new Map(),guess=null}={}){
  const {node,n}=topology(parts,wires);
  const voltage=parts.filter(p=>['voltage','vcv','ccvs','opamp'].includes(p.type));
