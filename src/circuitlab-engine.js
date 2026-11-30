@@ -27,7 +27,7 @@ function topology(parts,wires){
 function diodeModel(v,Is=1e-12,nv=1.8){
  const vt=.02585*nv,ve=clamp(v,-5,0.85),z=ve/vt,ez=Math.exp(clamp(z,-40,30));
  const current=Is*(ez-1),g=Math.max(Is/vt*ez,1e-12);
- return {g,ieq:current-g*v};
+ return {g,ieq:current-g*ve,current};
 }
 function mosfetId(vgs,vds,p){
  const vto=Number(p.vto??2),kp=Number(p.kp??.001),lambda=Number(p.lambda??.01);
@@ -37,7 +37,7 @@ function mosfetId(vgs,vds,p){
  else id=.5*kp*ov*ov*(1+lambda*vds);
  return Math.max(0,id);
 }
-function bjtCurrent(vbe,p){const is=Number(p.is??1e-14),beta=Number(p.beta??100),z=clamp(vbe/.02585,-40,25),ib=is*(Math.exp(z)-1)/Math.max(beta,1);return {ib,ic:beta*ib,gbe:Math.max(is*Math.exp(z)/(.02585*Math.max(beta,1)),1e-12)};}
+function bjtCurrent(vbe,p){const is=Number(p.is??1e-14),beta=Number(p.beta??100),ve=clamp(vbe,-1,.64625),z=ve/.02585,ib=is*(Math.exp(z)-1)/Math.max(beta,1),gbe=Math.max(is*Math.exp(z)/(.02585*Math.max(beta,1)),1e-12);return {ib,ic:beta*ib,gbe,ieq:ib-gbe*ve};}
 function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=new Map(),guess=null}={}){
  const {node,n}=topology(parts,wires);
  const voltage=parts.filter(p=>['voltage','vcv','ccvs','opamp'].includes(p.type));
@@ -74,7 +74,7 @@ function solveNetwork(parts,wires,{mode='dc',dt=.0001,capPrev=new Map(),indPrev=
    if(mode==='transient'){const L=Number(p.value);if(!(L>0))throw Error(p.ref+': inductance must be positive.');A[k][k]-=L/dt;b[k]=-L/dt*(indPrev.get(p.id)||0);}
   });
   // NPN BJT: exponential base-emitter junction plus beta-controlled collector current.
-  parts.filter(p=>p.type==='bjt').forEach(p=>{const be=v(x,p,0)-v(x,p,2),d=bjtCurrent(be,p),a=node(p,0),e=node(p,2),c=node(p,1);conduct(a,e,d.gbe);inject(a,e,d.ib-d.gbe*be);controlled(c,e,a,e,Number(p.beta??100)*d.gbe);inject(c,e,-Number(p.beta??100)*(d.ib-d.gbe*be));});
+  parts.filter(p=>p.type==='bjt').forEach(p=>{const be=v(x,p,0)-v(x,p,2),d=bjtCurrent(be,p),a=node(p,0),e=node(p,2),c=node(p,1);conduct(a,e,d.gbe);inject(a,e,d.ieq);controlled(c,e,a,e,Number(p.beta??100)*d.gbe);inject(c,e,-Number(p.beta??100)*d.ieq);});
   // NMOS square-law with numerical derivatives for gm and gds.
   parts.filter(p=>p.type==='mosfet').forEach(p=>{const vg=v(x,p,0),vs=v(x,p,1),vd=v(x,p,2),vgs=vg-vs,vds=vd-vs,id=mosfetId(vgs,vds,p),h=1e-5,gm=(mosfetId(vgs+h,vds,p)-mosfetId(vgs-h,vds,p))/(2*h),gds=(mosfetId(vgs,vds+h,p)-mosfetId(vgs,vds-h,p))/(2*h),ieq=id-gm*vgs-gds*vds;conduct(node(p,2),node(p,1),Math.max(gds,1e-12));controlled(node(p,2),node(p,1),node(p,0),node(p,1),gm);inject(node(p,2),node(p,1),ieq);});
   let next;try{next=solveLinear(A,b);}catch(err){throw err;}
