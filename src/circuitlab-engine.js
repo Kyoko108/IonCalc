@@ -4,7 +4,7 @@
 // This is a learning simulator, not a validated vendor-compatible SPICE engine.
 const PIN={
  resistor:2,capacitor:2,inductor:2,voltage:2,current:2,ground:1,diode:2,
- vcv:4,vccs:4,ccvs:4,cccs:4,opamp:5,mosfet:3,bjt:3,voltmeter:2,ammeter:2,scope:2
+ vcv:4,vccs:4,ccvs:4,cccs:4,opamp:5,mosfet:3,bjt:3,voltmeter:2,ammeter:2,scope:2,junction:1
 };
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function solveLinear(A,b){
