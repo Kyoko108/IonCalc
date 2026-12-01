@@ -36,3 +36,11 @@ test('NMOS uses gate, source, drain terminal order from the schematic',()=>{
  const r=runDc(parts,wires);
  assert.ok(r.currents.M1>.004 && r.currents.M1<.006,`unexpected NMOS drain current ${r.currents.M1}`);
 });
+
+test('free wire junction nodes connect components electrically',()=>{
+ const j1={id:'J1',type:'junction',ref:'J1'},j2={id:'J2',type:'junction',ref:'J2'};
+ const parts=[ground,{id:'V1',type:'voltage',ref:'V1',value:5},{id:'R1',type:'resistor',ref:'R1',value:1000},j1,j2];
+ const wires=[wire('V1',1,'GND',0),wire('V1',0,'J1',0),wire('J1',0,'R1',0),wire('R1',1,'J2',0),wire('J2',0,'GND',0)];
+ const r=runDc(parts,wires);
+ near(r.currents.R1,.005,1e-8);
+});
